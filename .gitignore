@@ -1,0 +1,10 @@
+build/
+site.zip
+.site_url
+__pycache__/
+*.pyc
+.aws-sam/
+samconfig.toml
+*.zip
+.DS_Store
+tools/

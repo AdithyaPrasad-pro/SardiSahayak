@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Sardi Sahayak">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a5283"/><stop offset="1" stop-color="#0e1b30"/>
+    </linearGradient>
+    <radialGradient id="ember" cx="0.5" cy="0.72" r="0.6">
+      <stop offset="0" stop-color="#ffd59e"/><stop offset="0.45" stop-color="#ff8a3d"/><stop offset="1" stop-color="#d2541a"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.62" r="0.5">
+      <stop offset="0" stop-color="#ff8a3d" stop-opacity=".55"/><stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="18" fill="url(#sky)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="17.5" fill="none" stroke="#ffffff" stroke-opacity=".22"/>
+  <circle cx="32" cy="38" r="17" fill="url(#glow)"/>
+  <!-- roof + speech bubble: shelter you reach by talking -->
+  <path d="M14 30.5 L32 16 L50 30.5 V44.5 Q50 47 47.5 47 H25 L17 53 L18.6 47 H16.5 Q14 47 14 44.5 Z"
+        fill="none" stroke="#eef3f8" stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- ember: warmth inside -->
+  <path d="M32 25.5 C36.6 30.4 39 33.6 39 37.4 A7 7 0 0 1 25 37.4 C25 34.9 26.3 32.8 28.1 30.9 C28.4 33 29.4 34.2 30.6 34.6 C30.2 31.4 30.8 28.4 32 25.5 Z" fill="url(#ember)"/>
+</svg>

@@ -1,0 +1,252 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Sardi Sahayak - a winter helpline anyone can call, in any language.
+
+# Everything is serverless: it costs (almost) nothing when nobody is using it.
+
+Parameters:
+  SenderEmail:
+    Type: String
+    Description: Verified SES email address that emergency alerts are sent FROM.
+  UseBedrock:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Optional upgrade. Set to true to let a Bedrock model answer (needs Bedrock model access on your account).
+  ModelId:
+    Type: String
+    Default: apac.amazon.nova-lite-v1:0
+    Description: Bedrock model for the optional upgrade (only used when UseBedrock is true).
+  BedrockRegion:
+    Type: String
+    Default: ap-south-1
+    Description: Region to call Bedrock in (Mumbai, close to callers in India).
+  AiEnabled:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set to false to switch the AI off instantly (cost kill-switch).
+  RateLimitPerMin:
+    Type: String
+    Default: "15"
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Architectures: [x86_64]
+    MemorySize: 512
+    CodeUri: build/
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref Table
+
+Resources:
+  # ---------------------------------------------------------------- data
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  # ---------------------------------------------------------------- login
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: sardi-sahayak-users
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: false
+          RequireUppercase: false
+          RequireNumbers: true
+          RequireSymbols: false
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+
+  # ---------------------------------------------------------------- API
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowHeaders: ["*"]
+        AllowMethods: [GET, POST, PUT, DELETE, OPTIONS]
+      Auth:
+        Authorizers:
+          CognitoAuth:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}
+              audience: [!Ref UserPoolClient]
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: api.handler
+      Timeout: 29
+      Environment:
+        Variables:
+          MODEL_ID: !Ref ModelId
+          BEDROCK_REGION: !Ref BedrockRegion
+          USE_BEDROCK: !Ref UseBedrock
+          GEMINI_MODEL: gemini-3.5-flash-lite
+          # GEMINI_API_KEY is added by hand in the Lambda console (never put keys in code or templates).
+          AI_ENABLED: !Ref AiEnabled
+          RATE_LIMIT_PER_MIN: !Ref RateLimitPerMin
+          STATE_MACHINE_ARN: !Ref EscalationStateMachine
+          LANG_OPTIONS: hi-IN,en-IN,ta-IN,bn-IN,mr-IN,ml-IN,te-IN,kn-IN
+          PREFERRED_LANG: hi-IN
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+              Resource: "*"
+            - Effect: Allow
+              Action: [transcribe:StartStreamTranscription, transcribe:StartStreamTranscriptionWebSocket]
+              Resource: "*"
+            - Effect: Allow
+              Action: [polly:SynthesizeSpeech]
+              Resource: "*"
+            - Effect: Allow
+              Action: [translate:TranslateText, comprehend:DetectSentiment, comprehend:DetectDominantLanguage]
+              Resource: "*"
+            - Effect: Allow
+              Action: [geo-places:Geocode, geo-places:SearchText, geo-places:SearchNearby, geo-routes:CalculateRoutes]
+              Resource: "*"
+            - Effect: Allow
+              Action: [states:StartExecution]
+              Resource: !Ref EscalationStateMachine
+      Events:
+        Chat:   { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /chat, Method: POST } }
+        Voice:  { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /voice, Method: POST } }
+        Greet:  { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /greet, Method: GET } }
+        Grid:   { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /grid, Method: GET } }
+        Nearby: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /nearby, Method: GET } }
+        Route:  { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /route, Method: POST } }
+        Ack:    { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /ack, Method: GET } }
+        FamilyGet:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /family, Method: GET, Auth: { Authorizer: CognitoAuth } }
+        FamilyPut:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /family, Method: PUT, Auth: { Authorizer: CognitoAuth } }
+        FamilyDelete:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /family, Method: DELETE, Auth: { Authorizer: CognitoAuth } }
+        AlertsGet:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /alerts, Method: GET, Auth: { Authorizer: CognitoAuth } }
+        AlertsAck:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /alerts/ack, Method: POST, Auth: { Authorizer: CognitoAuth } }
+        Card:          { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /card, Method: GET } }
+        CheckinGet:    { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /checkin, Method: GET } }
+        CheckinPost:   { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /checkin, Method: POST } }
+        CheckinTest:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /checkin/test, Method: POST, Auth: { Authorizer: CognitoAuth } }
+        ReportsGet:    { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /reports, Method: GET } }
+        ReportsPost:   { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /reports, Method: POST } }
+        ReportsHelped: { Type: HttpApi, Properties: { ApiId: !Ref HttpApi, Path: /reports/helped, Method: POST } }
+        # Morning check-in calls: Amazon EventBridge wakes the API once a minute to ring anyone who is due.
+        CheckinTimer:
+          Type: Schedule
+          Properties: { Schedule: rate(1 minute), Input: '{"source": "sardi.checkin"}' }
+
+  # ---------------------------------------------------------------- emergency chain
+  EscalationFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: escalation.handler
+      Timeout: 20
+      MemorySize: 256
+      Environment:
+        Variables:
+          SENDER_EMAIL: !Ref SenderEmail
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - Statement:
+            - Effect: Allow
+              Action: [ses:SendEmail]
+              Resource: "*"
+
+  # notify contact -> wait 60 s -> responded? -> next contact ... -> final urgent alert
+  EscalationStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Type: STANDARD
+      Policies:
+        - LambdaInvokePolicy: { FunctionName: !Ref EscalationFunction }
+      DefinitionSubstitutions:
+        FnArn: !GetAtt EscalationFunction.Arn
+      Definition:
+        Comment: Alert family, then neighbour if no response in 60 seconds
+        StartAt: Init
+        States:
+          Init:
+            Type: Pass
+            Parameters: { "alert_id.$": "$.alert_id", "step": 0 }
+            Next: Notify
+          Notify:
+            Type: Task
+            Resource: ${FnArn}
+            Parameters: { "action": "notify", "alert_id.$": "$.alert_id", "step.$": "$.step" }
+            Next: Wait60
+          Wait60:
+            Type: Wait
+            Seconds: 60
+            Next: Check
+          Check:
+            Type: Task
+            Resource: ${FnArn}
+            Parameters: { "action": "check", "alert_id.$": "$.alert_id", "step.$": "$.step", "has_next.$": "$.has_next" }
+            Next: Responded
+          Responded:
+            Type: Choice
+            Choices:
+              - { Variable: $.acked, BooleanEquals: true, Next: Done }
+              - { Variable: $.has_next, BooleanEquals: true, Next: Notify }
+            Default: Final
+          Final:
+            Type: Task
+            Resource: ${FnArn}
+            Parameters: { "action": "final", "alert_id.$": "$.alert_id" }
+            Next: Done
+          Done:
+            Type: Succeed
+
+  # ---------------------------------------------------------------- map tiles
+  MapApiKey:
+    Type: AWS::Location::APIKey
+    Properties:
+      KeyName: !Sub sardi-sahayak-maps-${AWS::StackName}
+      NoExpiry: true
+      Restrictions:
+        AllowActions: ["geo-maps:*"]
+        AllowResources: [!Sub "arn:aws:geo-maps:${AWS::Region}::provider/default"]
+
+Outputs:
+  ApiUrl:
+    Value: !Sub https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  MapKeyName:
+    Value: !Sub sardi-sahayak-maps-${AWS::StackName}
+  Region:
+    Value: !Ref AWS::Region
