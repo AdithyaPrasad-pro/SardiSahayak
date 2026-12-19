@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Call Sardi Sahayak</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top" id="nav"></header>
+<main>
+  <h1>📞 Call Sardi Sahayak <span class="hi">· फ़ोन करें</span></h1>
+  <p class="sub"><b>1.</b> Press the green button. <b>2.</b> Tap the orange button and speak. <b>3.</b> Tap it again to send, then listen.
+    <br><span class="note">This is a basic keypad phone in your browser. The listening (Amazon Transcribe) and speaking (Amazon Polly) are real;
+    on a real phone line the same helpline plugs into Amazon Connect.</span></p>
+
+  <div class="phone-wrap">
+    <div>
+      <div class="phone">
+        <div class="screen">
+          <div class="status"><span id="sig">▂▄▆█ Jio</span><span id="clock"></span></div>
+          <div class="main" id="scrMain">1800-SARDI</div>
+          <div class="small" id="scrSmall">Press the green button to call</div>
+        </div>
+        <div class="keys" id="keys"></div>
+        <div class="callrow">
+          <button class="callbtn green" id="dial" title="Call">📞</button>
+          <button class="callbtn redc" id="hang" title="Hang up">✖</button>
+        </div>
+        <button class="talk" id="talk" disabled>Tap to talk 🎙️</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <label>Calling from (caller ID)</label>
+        <div class="row">
+          <select id="callerType" style="max-width:220px">
+            <option value="">Unknown number (a stranger)</option>
+            <option value="custom">A registered number…</option>
+          </select>
+          <input id="callerPhone" class="hidden" placeholder="10-digit number registered on Family page" style="max-width:260px">
+        </div>
+        <label>Language</label>
+        <div class="row" id="langs"></div>
+        <p class="note">"Auto" lets Amazon Transcribe detect the language by itself. Speak for at least 3 seconds for best detection.
+          Polly speaks Hindi &amp; English; other languages use your device's voice.</p>
+        <label style="font-weight:500"><input type="checkbox" id="showText" checked style="width:auto;min-height:0"> Show the conversation as text</label>
+      </div>
+      <div id="ciBox" class="card hidden" style="margin-top:1rem;border:3px solid var(--warm)">
+        <h3>🔔 Morning check-in · सुबह की खैर-खबर</h3>
+        <div class="row"><button class="btn huge" style="background:var(--green);border-color:var(--green)" onclick="sendCheckin(true)">1 · ✅ सब ठीक है</button>
+          <button class="btn huge red" onclick="sendCheckin(false)">2 · 🆘 मदद चाहिए</button></div>
+        <p class="note">On a basic phone they would press 1 or 2 on the keypad (you can click the keypad too).</p>
+      </div>
+      <div id="alertBox"></div>
+      <div class="log" id="log"><p class="note">The conversation will appear here.</p></div>
+    </div>
+  </div>
+</main>
+<footer class="foot" id="foot"></footer>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script>
+document.getElementById("nav").innerHTML = navHtml("call.html"); document.getElementById("foot").innerHTML = footHtml();
+const $ = id => document.getElementById(id);
+let lang = "auto", inCall = false, rec = null, sid = null, busy = false;
+
+// clock + keypad (decorative, like a real basic phone)
+setInterval(() => $("clock").textContent = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }), 1000);
+const letters = ["", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz", "", "+", ""];
+["1","2","3","4","5","6","7","8","9","*","0","#"].forEach((k, i) => {
+  const b = document.createElement("button"); b.className = "key"; b.dataset.k = k; b.innerHTML = `${k}<small>${letters[i]}</small>`;
+  $("keys").appendChild(b);
+});
+
+const LANGS = [["auto", "Auto-detect"], ["hi-IN", "हिंदी"], ["en-IN", "English"], ["ta-IN", "தமிழ்"], ["bn-IN", "বাংলা"], ["mr-IN", "मराठी"], ["ml-IN", "മലയാളം"], ["te-IN", "తెలుగు"], ["kn-IN", "ಕನ್ನಡ"]];
+$("langs").innerHTML = LANGS.map(([k, t]) => `<span class="chip ${k === "auto" ? "on" : ""}" data-l="${k}">${t}</span>`).join("");
+$("langs").onclick = e => { const l = e.target.dataset.l; if (!l) return; lang = l;
+  [...$("langs").children].forEach(c => c.classList.toggle("on", c.dataset.l === l)); };
+$("callerType").onchange = () => $("callerPhone").classList.toggle("hidden", $("callerType").value !== "custom");
+
+function callerPhone() { return $("callerType").value === "custom" ? $("callerPhone").value.trim() : ""; }
+function screen(main, small) { $("scrMain").textContent = main; $("scrSmall").textContent = small || ""; }
+function add(who, text, meta = "") {
+  if (!$("showText").checked && who !== "sys") return;
+  if ($("log").querySelector("p.note")) $("log").innerHTML = "";
+  const d = document.createElement("div"); d.className = "msg " + (who === "me" ? "me" : "ai");
+  d.innerHTML = (meta ? `<div class="meta">${esc(meta)}</div>` : "") + esc(text).replace(/\n/g, "<br>");
+  $("log").appendChild(d); $("log").scrollTop = 1e9; return d;
+}
+function addHtml(html) { const d = document.createElement("div"); d.innerHTML = html; $("log").appendChild(d); $("log").scrollTop = 1e9; }
+
+$("dial").onclick = async () => {
+  if (incoming && !incoming.answered) return answerCheckin();
+  if (inCall) return;
+  inCall = true; sid = "call-" + Date.now(); $("log").innerHTML = ""; $("alertBox").innerHTML = "";
+  screen("Calling…", "1800-SARDI"); await ring(1);
+  screen("Connected", "00:00");
+  const t0 = Date.now(); window._timer = setInterval(() => {
+    const s = Math.floor((Date.now() - t0) / 1000); $("scrSmall").textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  }, 1000);
+  try {
+    const g = await api("/greet?caller_phone=" + encodeURIComponent(callerPhone()));
+    if (g.registered) $("scrMain").textContent = "Namaste " + g.name;
+    add("ai", g.text, "Sardi Sahayak" + (g.registered ? " · recognised caller" : " · unknown caller"));
+    $("talk").disabled = false;  // never wait for the greeting sound before allowing the caller to talk
+    await speakReply({ audio_b64: g.audio_b64, reply: g.text, lang: "en-IN" }, true);
+  } catch (e) { add("ai", "Could not reach the server: " + e.message, "error"); }
+  $("talk").disabled = false;
+};
+
+$("hang").onclick = () => {
+  if (incoming) { skipId = incoming.check_id; incoming = null; $("ciBox").classList.add("hidden");
+    add("ai", "Check-in call not answered. If nobody answers within 2 minutes, the family is alerted.", "check-in"); }
+  inCall = false; clearInterval(window._timer); $("talk").disabled = true;
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  screen("Call ended", "Press the green button to call again");
+};
+
+// ---------- morning check-in: the helpline rings THIS phone ----------
+let incoming = null, skipId = null;
+async function pollCheckin() {
+  if (inCall || incoming || !callerPhone()) return;
+  try {
+    const d = await api("/checkin?caller_phone=" + encodeURIComponent(callerPhone()));
+    if (!d.pending || d.check_id === skipId) return;
+    incoming = d; screen("📞 Incoming call", "Sardi Sahayak · press green");
+    add("ai", `Incoming morning check-in call. Press the green button to answer (${d.seconds_left}s before family is alerted).`, "check-in");
+    while (incoming && !incoming.answered) await ring(1);
+  } catch (e) {}
+}
+setInterval(pollCheckin, 5000);
+async function answerCheckin() {
+  incoming.answered = true; screen("Sardi Sahayak", "1 = ठीक हूँ · 2 = मदद");
+  add("ai", incoming.text, "Sardi Sahayak · check-in");
+  $("ciBox").classList.remove("hidden");
+  if (incoming.audio_b64) await playMp3(incoming.audio_b64, true); else speakWithBrowser(incoming.text, "hi-IN");
+}
+async function sendCheckin(ok) {
+  if (!incoming || !incoming.answered) return;
+  const c = incoming; incoming = null; $("ciBox").classList.add("hidden");
+  add("me", ok ? "1 · सब ठीक है (All OK)" : "2 · मदद चाहिए (Need help)", "You");
+  try {
+    const d = await api("/checkin", { method: "POST", body: { caller_phone: callerPhone(), check_id: c.check_id, ok } });
+    add("ai", d.text, "Sardi Sahayak");
+    if (d.alert && d.alert.started) $("alertBox").innerHTML = `<div class="banner red">🚨 <b>Emergency chain started.</b> ${esc(d.alert.message)}</div>`;
+    await speakWithBrowser(d.text, "hi-IN");
+  } catch (e) { add("ai", e.message, "error"); }
+  screen("Call ended", "Press the green button to call the helpline");
+}
+$("keys").onclick = e => { const k = e.target.closest(".key")?.dataset.k; if (incoming?.answered && (k === "1" || k === "2")) sendCheckin(k === "1"); };
+const qp = new URLSearchParams(location.search).get("caller");
+if (qp) { $("callerType").value = "custom"; $("callerPhone").classList.remove("hidden"); $("callerPhone").value = qp; }
+
+// Tap once to start talking, tap again to send (works on phones; easier for elders than holding).
+let starting = false, recTimer = null;
+async function toggleRec(e) {
+  if (e) e.preventDefault();
+  if (!inCall || busy || starting) return;
+  if (rec) return stopRec();
+  starting = true;
+  try {
+    rec = new Recorder(); await rec.start();
+    $("talk").classList.add("rec"); $("talk").textContent = "🔴 Listening… tap to send";
+    clearTimeout(recTimer); recTimer = setTimeout(() => { if (rec) stopRec(); }, 20000);
+  } catch (err) { rec = null; add("ai", err && err.name === "NotAllowedError" ? permHelp("Microphone") : "Microphone not available: " + err.message, "error"); }
+  starting = false;
+}
+async function stopRec(e) {
+  if (e) e.preventDefault(); clearTimeout(recTimer); if (!rec) return;
+  const r = rec; rec = null; $("talk").classList.remove("rec"); $("talk").textContent = "Thinking… 🤔"; busy = true; $("talk").disabled = true;
+  try {
+    const { b64, seconds, peak } = await r.stop();
+    if (seconds < 0.6) throw new Error("That was very short. Tap, speak a full sentence, then tap again to send.");
+    if (peak < 0.01) throw new Error("Your microphone sent silence. Check that the right mic is selected (click the 🔒 icon in the address bar → Microphone) and that it isn't muted in Windows sound settings, then try again.");
+    const data = await api("/voice", { method: "POST", body: { audio_b64: b64, session_id: sid, caller_phone: callerPhone(), lang } });
+    if (data.error && !data.reply) { add("ai", data.error, "Sardi Sahayak"); }
+    else {
+      add("me", data.transcript, "You · detected: " + (LANG_LABEL[data.lang] || data.lang));
+      add("ai", data.reply, "Sardi Sahayak" + (data.audio_b64 ? " · Amazon Polly" : " · device voice"));
+      if (data.alert && data.alert.started) {
+        $("alertBox").innerHTML = `<div class="banner red">🚨 <b>Emergency chain started.</b> ${esc(data.alert.message)}
+          <br><span class="note">Step Functions: family now → neighbour after 60 s if nobody responds.</span></div>`;
+      }
+      if (data.ai) addHtml(aiHtml(data.ai));
+      if (data.places && data.places.length) addHtml(placesHtml(data.places));
+      if (data.trip) addHtml(tripHtml(data.trip));
+      if (inCall) await speakReply(data, true);
+    }
+  } catch (err) { add("ai", err.message, "error"); }
+  busy = false; if (inCall) { $("talk").disabled = false; } $("talk").textContent = "Tap to talk 🎙️";
+}
+const talk = $("talk");
+talk.addEventListener("click", toggleRec);
+</script>
+</body>
+</html>

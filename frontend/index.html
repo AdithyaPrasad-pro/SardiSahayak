@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Sardi Sahayak - free winter helpline</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top" id="nav"></header>
+<main>
+  <section class="hero">
+    <span class="pill"><i></i> Free winter helpline · Hindi, English and more</span>
+    <h1>Cold night? Thick fog?<br>Just call and talk.</h1>
+    <p><span class="hindi">सर्दी में मदद, बस बात करके।</span>
+      Warm shelters, safe roads, clean air and help for winter illness, by voice or chat.</p>
+    <div class="row">
+      <a class="btn warm huge" href="call.html">📞 Call for help</a>
+      <a class="btn huge" href="map.html?show=shelter">🏠 Find a warm shelter</a>
+    </div>
+  </section>
+
+  <div class="nowhead">
+    <h2 id="nowTitle">Tonight in Delhi</h2>
+    <div class="row" id="nowCities"></div>
+  </div>
+  <div class="now" id="now">
+    <div class="card"><div class="v">…</div><div class="k">Loading the forecast</div></div>
+  </div>
+  <p class="note" style="margin-top:.6rem">Forecast models (Open-Meteo), not live sensors. Visibility includes fog and smog haze.</p>
+
+  <h2>What do you need? <span class="hi">· आपको क्या चाहिए?</span></h2>
+  <div class="grid">
+    <a class="card big" href="call.html"><div class="ico">📞</div><h3>Talk to the helpline</h3>
+      <p>Just speak. No app, no login. Works for anyone, on any phone.</p><span class="go">Call now</span></a>
+    <a class="card big" href="chat.html"><div class="ico">💬</div><h3>Type a question</h3>
+      <p>Ask about the cold, fever, fog or the nearest hospital.</p><span class="go">Start chat</span></a>
+    <a class="card big" href="map.html"><div class="ico">🗺️</div><h3>Shelters, fog and routes</h3>
+      <p>Night shelters near you, the fog and smog forecast, and a fog-safe route.</p><span class="go">Open map</span></a>
+    <a class="card big" href="family.html"><div class="ico">👨‍👩‍👧</div><h3>Protect a parent living alone</h3>
+      <p>Morning check-in calls, and an alert to you, then a neighbour, if they need help.</p><span class="go">Set up</span></a>
+    <a class="card big" href="map.html#report"><div class="ico">🧍</div><h3>Saw someone out in the cold?</h3>
+      <p>Drop a pin for a person sleeping outside. Volunteers and shelter teams can reach them tonight.</p><span class="go">Report</span></a>
+  </div>
+
+  <h2>Five winter dangers, one helpline</h2>
+  <div class="card">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">
+      <div class="danger"><span class="e">🥶</span><div><b>Cold waves</b><p>Tonight's lowest temperature and how to stay warm.</p></div></div>
+      <div class="danger"><span class="e">🌫️</span><div><b>Fog and smog</b><p>How far you can see on your road, and the best time to leave.</p></div></div>
+      <div class="danger"><span class="e">😷</span><div><b>Bad air</b><p>Today's air quality and how to protect children and elders.</p></div></div>
+      <div class="danger"><span class="e">🤒</span><div><b>Winter illness</b><p>First steps, warning signs and the nearest clinic. Never guesses a diagnosis.</p></div></div>
+      <div class="danger"><span class="e">🔥</span><div><b>Unsafe heating</b><p>Angithi and gas-geyser safety against carbon monoxide.</p></div></div>
+      <div class="danger"><span class="e">🏠</span><div><b>Nearby help</b><p>Night shelters, hospitals, pharmacies and police.</p></div></div>
+    </div>
+  </div>
+
+  <h2>How it works</h2>
+  <div class="grid steps">
+    <div class="card step"><h3>Call or chat</h3><p>Speak in your own language. It understands Hindi, English, Tamil, Bengali and Marathi.</p></div>
+    <div class="card step"><h3>Get clear help</h3><p>Short, simple answers using live forecasts and real places near you.</p></div>
+    <div class="card step"><h3>Family is alerted</h3><p>For registered elders, danger signs alert family first, then a neighbour.</p></div>
+  </div>
+
+  <div class="banner red" style="margin-top:2rem"><b>🚨 Emergency? Call 112 now.</b> Sardi Sahayak helps <i>before</i> things become an emergency,
+    and tells you to call 112 when they do.</div>
+</main>
+<footer class="foot" id="foot"></footer>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script>
+document.getElementById("nav").innerHTML = navHtml("index.html"); document.getElementById("foot").innerHTML = footHtml();
+const $ = id => document.getElementById(id);
+const CITIES = [["Delhi", 28.6139, 77.209], ["Lucknow", 26.8467, 80.9462], ["Patna", 25.5941, 85.1376], ["Amritsar", 31.634, 74.8723]];
+function aqiCat(a) { if (a == null) return "unknown"; if (a <= 50) return "Good"; if (a <= 100) return "Satisfactory"; if (a <= 200) return "Moderate";
+  if (a <= 300) return "Poor"; if (a <= 400) return "Very poor"; return "Severe"; }
+async function loadNow(name, lat, lon) {
+  $("nowTitle").textContent = "Tonight in " + name;
+  document.querySelectorAll("#nowCities .chip").forEach(c => c.classList.toggle("on", c.dataset.c === name));
+  try {
+    const g = await api(`/grid?lat=${lat.toFixed(2)}&lon=${lon.toFixed(2)}`);
+    let cell = g.cells[0], bd = 1e9;
+    for (const c of g.cells) { const d = (c.lat - lat) ** 2 + (c.lon - lon) ** 2; if (d < bd) { bd = d; cell = c; } }
+    const nowKey = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 13) + ":00";
+    const i0 = Math.max(0, g.times.indexOf(nowKey)), next = (arr, n) => arr.slice(i0, i0 + n).filter(v => v != null);
+    const temps = next(cell.temp, 24), vis = next(cell.vis, 12), aqis = next(cell.aqi, 24);
+    const low = temps.length ? Math.min(...temps) : null, seeMin = vis.length ? Math.min(...vis) : null;
+    const aqiNow = cell.aqi[i0], aqiMax = aqis.length ? Math.max(...aqis) : null;
+    const lowIdx = cell.temp.indexOf(low, i0);
+    const at = lowIdx >= 0 ? new Date(g.times[lowIdx]).toLocaleTimeString("en-IN", { hour: "numeric" }) : "";
+    $("now").innerHTML = `
+      <div class="card"><div class="v">${low != null ? Math.round(low) + "°C" : "?"}</div><div class="k">Lowest in the next 24 h${at ? ", around " + at : ""}${low != null && low <= 4 ? " · cold wave" : ""}</div></div>
+      <div class="card"><div class="v">${seeMin == null ? "?" : seeMin >= 1000 ? (seeMin / 1000).toFixed(1) + " km" : Math.round(seeMin) + " m"}</div>
+        <div class="k">Shortest you can see, next 12 h${seeMin != null && seeMin < 200 ? " · thick fog or smog" : seeMin != null && seeMin < 1000 ? " · hazy" : ""}</div></div>
+      <div class="card"><div class="v">${aqiNow ?? "?"}</div><div class="k">Air quality now: ${aqiCat(aqiNow)}${aqiMax != null && aqiMax > (aqiNow || 0) ? ` · up to ${aqiMax} later` : ""}</div></div>
+      <a class="card big" href="map.html"><div class="v">🗺️</div><div class="k">See fog, smog and shelters on the map</div></a>`;
+  } catch (e) { $("now").innerHTML = `<div class="card"><div class="k">Couldn't load the forecast right now. Try again in a minute.</div></div>`; }
+}
+$("nowCities").innerHTML = CITIES.map(([n]) => `<button class="chip" data-c="${n}">${n}</button>`).join("") +
+  `<button class="chip" id="nowMe">📍 Near me</button>`;
+$("nowCities").onclick = async e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  if (b.id === "nowMe") { const l = await getLocation(); if (l) loadNow("your area", l.lat, l.lon); return; }
+  const c = CITIES.find(x => x[0] === b.dataset.c); loadNow(c[0], c[1], c[2]);
+};
+loadNow("Delhi", 28.6139, 77.209);
+</script>
+</body>
+</html>

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Family safety net - Sardi Sahayak</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top" id="nav"></header>
+<main>
+  <h1>👨‍👩‍👧 Family safety net <span class="hi">· परिवार सुरक्षा</span></h1>
+  <p class="sub">For a parent or grandparent who lives alone.</p>
+  <div class="grid steps" style="margin-bottom:1.4rem">
+    <div class="card step"><h3>Register them</h3><p>Add their phone number, address and up to 3 contacts.</p></div>
+    <div class="card step"><h3>They just call</h3><p>When they call from that number, the helpline greets them by name.</p></div>
+    <div class="card step"><h3>You're alerted</h3><p>Danger signs alert you at once. No reply in 1 minute? The next contact (a neighbour) is alerted.</p></div>
+  </div>
+
+  <!-- login -->
+  <div class="card" id="authCard" style="max-width:440px">
+    <div class="row"><span class="chip on" id="tabIn">Log in</span><span class="chip" id="tabUp">Create account</span></div>
+    <label>Email</label><input id="email" type="email" autocomplete="email">
+    <label>Password (8+ characters, with a number)</label><input id="pass" type="password" autocomplete="current-password">
+    <div id="codeRow" class="hidden"><label>Verification code (sent to your email)</label><input id="code"></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="authBtn">Log in</button></div>
+    <p class="note" id="authMsg"></p>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="row" style="justify-content:space-between"><p class="note" id="who"></p><button class="btn ghost" id="logout">Log out</button></div>
+
+    <div class="card" id="alertsCard"><h3>🚨 Alerts</h3><div id="alerts" class="note">No alerts. You'll see them here (and by email).</div></div>
+    <div class="grid" style="margin-top:1rem">
+      <div class="card"><h3>📞 Recent calls</h3><p class="note">A short summary of each call, so you stay in the loop.</p><div id="calls" class="note">No calls yet.</div></div>
+      <div class="card"><h3>🔔 Morning check-ins</h3><div id="checks" class="note">No check-ins yet.</div></div>
+    </div>
+
+    <div class="grid" style="margin-top:16px">
+      <div class="card">
+        <h3>➕ Add a loved one</h3>
+        <input type="hidden" id="lovedId">
+        <label>Name</label><input id="lName" placeholder="Dadaji">
+        <label>Their phone number (the one they'll call from)</label><input id="lPhone" placeholder="98765 43210">
+        <div class="row"><div style="flex:1"><label>Age</label><input id="lAge" type="number"></div>
+          <div style="flex:2"><label>Health conditions (optional)</label><input id="lCond" placeholder="BP, heart patient"></div></div>
+        <label>Home address (used for weather, hospitals and alerts)</label><input id="lAddr" placeholder="12 Civil Lines, Barabanki, UP">
+        <label>Landmark (helps the ambulance find the house)</label><input id="lLand" placeholder="Opposite Hanuman Mandir, blue gate">
+        <h4 style="margin:1.2rem 0 .2rem">🔔 Morning check-in call</h4>
+        <p class="note">On cold mornings we ring them and ask "सब ठीक है?". If nobody answers within 2 minutes, the emergency chain below starts.</p>
+        <label style="font-weight:500"><input type="checkbox" id="ciOn" style="width:auto;min-height:0"> Ring them every morning at</label>
+        <input id="ciTime" type="time" value="07:30" style="max-width:10rem">
+        <label style="font-weight:500"><input type="checkbox" id="ciCold" checked style="width:auto;min-height:0"> Only on cold mornings (10 °C or colder)</label>
+        <h4 style="margin:16px 0 4px">Emergency chain</h4>
+        <p class="note">Contact 1 is alerted first. If nobody taps "I'm on it" within 60 seconds, contact 2 is alerted, and so on.</p>
+        <div id="contacts"></div>
+        <div class="row" style="margin-top:12px"><button class="btn" id="save">Save</button><span class="note" id="saveMsg"></span></div>
+      </div>
+      <div class="card"><h3>Registered loved ones</h3><div id="list" class="note">None yet.</div></div>
+    </div>
+  </div>
+</main>
+<footer class="foot" id="foot"></footer>
+<script src="vendor/amazon-cognito-identity.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script>
+document.getElementById("nav").innerHTML = navHtml("family.html"); document.getElementById("foot").innerHTML = footHtml();
+const $ = id => document.getElementById(id);
+const C = AmazonCognitoIdentity;
+const pool = new C.CognitoUserPool({ UserPoolId: CONFIG.userPoolId, ClientId: CONFIG.userPoolClientId });
+let mode = "in";
+
+// ---------- login / sign up (Amazon Cognito) ----------
+function setMode(m) { mode = m; $("tabIn").classList.toggle("on", m === "in"); $("tabUp").classList.toggle("on", m !== "in");
+  $("codeRow").classList.toggle("hidden", m !== "confirm"); $("authBtn").textContent = { in: "Log in", up: "Create account", confirm: "Verify" }[m]; }
+$("tabIn").onclick = () => setMode("in"); $("tabUp").onclick = () => setMode("up");
+
+function user() { return new C.CognitoUser({ Username: $("email").value.trim(), Pool: pool }); }
+function msg(t) { $("authMsg").textContent = t; }
+
+$("authBtn").onclick = () => {
+  const email = $("email").value.trim(), pass = $("pass").value;
+  if (mode === "up") {
+    pool.signUp(email, pass, [new C.CognitoUserAttribute({ Name: "email", Value: email })], null, err => {
+      if (err) return msg(err.message); setMode("confirm"); msg("We emailed you a code. Enter it to verify."); });
+  } else if (mode === "confirm") {
+    user().confirmRegistration($("code").value.trim(), true, err => { if (err) return msg(err.message); setMode("in"); msg("Verified! Now log in."); });
+  } else {
+    user().authenticateUser(new C.AuthenticationDetails({ Username: email, Password: pass }), {
+      onSuccess: s => { localStorage.setItem("sardi_id_token", s.getIdToken().getJwtToken()); start(); },
+      onFailure: err => msg(err.message) });
+  }
+};
+
+function refreshSession() {
+  return new Promise(resolve => {
+    const u = pool.getCurrentUser(); if (!u) return resolve(false);
+    u.getSession((err, s) => { if (err || !s.isValid()) return resolve(false);
+      localStorage.setItem("sardi_id_token", s.getIdToken().getJwtToken()); $("who").textContent = "Logged in as " + s.getIdToken().payload.email; resolve(true); });
+  });
+}
+$("logout").onclick = () => { const u = pool.getCurrentUser(); if (u) u.signOut(); localStorage.removeItem("sardi_id_token"); location.reload(); };
+
+// ---------- loved ones ----------
+function contactRow(i, c = {}) {
+  const roles = ["son / daughter", "neighbour", "relative"];
+  return `<div class="card" style="padding:.8rem;margin:.6rem 0;background:var(--surface2);box-shadow:none"><b>Contact ${i + 1}</b>
+    <div class="row"><input class="cName" placeholder="Name" value="${esc(c.name || "")}" style="flex:1">
+    <select class="cRole" style="flex:1">${roles.map(r => `<option ${c.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+    <div class="row" style="margin-top:6px"><input class="cEmail" placeholder="Email (alerts go here)" value="${esc(c.email || "")}" style="flex:2">
+    <input class="cPhone" placeholder="Phone" value="${esc(c.phone || "")}" style="flex:1"></div></div>`;
+}
+function fillContacts(list = []) {
+  const defaults = [{ role: "son / daughter" }, { role: "neighbour" }, { role: "relative" }];
+  $("contacts").innerHTML = defaults.map((d, i) => contactRow(i, list[i] || d)).join("");
+}
+fillContacts();
+
+async function loadList() {
+  const data = await api("/family", { auth: true });
+  window._loved = data.loved_ones;
+  $("list").innerHTML = data.loved_ones.length ? data.loved_ones.map(l => `<div class="place"><b>${esc(l.name)} · ${esc(l.phone)}</b>
+    ${esc(l.address || "")}<div class="note">Chain: ${l.contacts.map(c => esc(c.name)).join(" → ")}
+    · 🔔 ${l.checkin_enabled ? "Check-in at " + esc(l.checkin_time) + (l.checkin_cold_only !== false ? " on cold mornings" : " daily") : "No morning check-in"}</div>
+    <div class="row" style="margin-top:6px"><button class="btn ghost" onclick="edit('${l.loved_id}')">Edit</button>
+    <button class="btn ghost" onclick="del('${l.loved_id}')">Remove</button>
+    <button class="btn ghost" onclick="testCheckin('${l.loved_id}', '${esc(l.phone)}')">🔔 Ring check-in now</button>
+    <a class="btn ghost" style="text-decoration:none" href="call.html?caller=${encodeURIComponent(l.phone)}">Test a call</a></div></div>`).join("") : "None yet.";
+}
+function edit(id) { const l = window._loved.find(x => x.loved_id === id); if (!l) return;
+  $("lovedId").value = id; $("lName").value = l.name; $("lPhone").value = l.phone; $("lAge").value = l.age || "";
+  $("lCond").value = l.conditions || ""; $("lAddr").value = l.address || ""; $("lLand").value = l.landmark || "";
+  $("ciOn").checked = !!l.checkin_enabled; $("ciTime").value = l.checkin_time || "07:30"; $("ciCold").checked = l.checkin_cold_only !== false;
+  fillContacts(l.contacts); window.scrollTo(0, 0); }
+async function del(id) { if (!confirm("Remove this person? Their number will no longer be recognised.")) return;
+  await api("/family?id=" + id, { method: "DELETE", auth: true }); loadList(); }
+
+$("save").onclick = async () => {
+  const contacts = [...document.querySelectorAll("#contacts .card")].map(c => ({
+    name: c.querySelector(".cName").value.trim(), role: c.querySelector(".cRole").value,
+    email: c.querySelector(".cEmail").value.trim(), phone: c.querySelector(".cPhone").value.trim() })).filter(c => c.email || c.phone);
+  $("saveMsg").textContent = "Saving…";
+  try {
+    await api("/family", { method: "PUT", auth: true, body: { loved_id: $("lovedId").value || undefined, name: $("lName").value,
+      phone: $("lPhone").value, age: Number($("lAge").value) || null, conditions: $("lCond").value, address: $("lAddr").value,
+      landmark: $("lLand").value, checkin_enabled: $("ciOn").checked, checkin_time: $("ciTime").value, checkin_cold_only: $("ciCold").checked, contacts } });
+    $("saveMsg").textContent = "Saved ✓"; $("lovedId").value = ""; loadList();
+  } catch (e) { $("saveMsg").textContent = "⚠️ " + e.message; }
+};
+
+// ---------- alerts dashboard (refreshes every 5 s) ----------
+async function loadAlerts() {
+  try {
+    const data = await api("/alerts", { auth: true });
+    $("alerts").innerHTML = data.alerts.length ? data.alerts.map(a => `<div class="banner ${a.acked ? "blue" : "red"}">
+      <b>${a.acked ? "✅" : "🚨"} ${esc(a.name)}</b> · ${new Date(a.created * 1000).toLocaleTimeString("en-IN")}<br>
+      “${esc(a.transcript || a.reason)}”<br><span class="note">Status: ${esc(a.status || "")}</span>
+      <div class="row" style="margin-top:8px">${a.acked ? "" : `<button class="btn red" onclick="ack('${a.alert_id}')">I'm on it</button>`}
+      ${a.card_url ? `<a class="btn ghost" style="text-decoration:none" target="_blank" href="${esc(a.card_url)}">📋 Card to read to 112</a>` : ""}</div></div>`).join("")
+      : "No alerts. You'll see them here (and by email).";
+    const t = s => new Date(s * 1000).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    $("calls").innerHTML = (data.calls || []).length ? data.calls.map(c => `<div class="place"><b>${c.alert ? "🚨 " : ""}${esc(c.name)} · ${t(c.started)}</b>
+      ${(c.lines || []).map(l => `<div style="margin:.3rem 0"><span class="note">They said:</span> “${esc(l.said)}”<br>${esc(l.did)}</div>`).join("")}</div>`).join("")
+      : "No calls yet.";
+    $("checks").innerHTML = (data.checkins || []).length ? data.checkins.map(c => `<div class="place"><b>${esc(c.name)} · ${t(c.created)}</b>
+      ${c.status === "ringing" ? "📞 Ringing now…" : c.status === "no answer" ? "❌ No answer → emergency chain started" :
+        c.status === "answered: all OK" ? "✅ Answered: all OK" : c.status === "answered: needs help" ? "🆘 Said they need help → family alerted" : esc(c.status)}
+      <span class="note">${esc(c.reason || "")}</span></div>`).join("") : "No check-ins yet.";
+  } catch (e) { if (String(e.message).includes("401")) { await refreshSession(); } }
+}
+async function testCheckin(id, phone) {
+  try { await api("/checkin/test", { method: "POST", auth: true, body: { loved_id: id } });
+    alert("Ringing now! Open the Call page as " + phone + " to answer it. If nobody answers within 2 minutes, the emergency chain starts.");
+    loadAlerts();
+  } catch (e) { alert("Could not start: " + e.message); }
+}
+async function ack(id) { await api("/alerts/ack", { method: "POST", auth: true, body: { alert_id: id, who: "family (dashboard)" } }); loadAlerts(); }
+
+async function start() {
+  if (!(await refreshSession())) return;
+  $("authCard").classList.add("hidden"); $("app").classList.remove("hidden");
+  loadList(); loadAlerts(); setInterval(loadAlerts, 5000);
+}
+start();
+</script>
+</body>
+</html>

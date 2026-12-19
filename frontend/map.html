@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Shelters, fog &amp; routes - Sardi Sahayak</title>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/style.css">
+<style>main { max-width: none; padding: 1rem; }</style>
+</head>
+<body>
+<header class="top" id="nav"></header>
+<main>
+  <div class="mapwrap">
+    <div class="side">
+      <div class="card">
+        <h3>🏠 Night shelters near here <span class="hi">· रैन बसेरा</span></h3>
+        <p>Warm places to spend the night. Tap one to see it on the map.</p>
+        <div class="row">
+          <button class="btn" id="nearMe">📍 Near me</button>
+        </div>
+        <div class="row" id="cities" style="margin-top:.6rem"></div>
+        <div id="delhiNote" class="banner blue hidden">📞 <b>Delhi:</b> DUSIB shelter helpline <a href="tel:14461"><b>14461</b></a>
+          (free). Rescue teams can take a person on the street to a shelter.</div>
+        <div id="shelterList" class="note" style="margin-top:.6rem">Loading shelters…</div>
+        <p class="note">Shelter locations come from Amazon Location Service map data. Please call ahead to check beds are free.</p>
+      </div>
+
+      <div class="card" id="report">
+        <h3>🧍 Someone out in the cold? <span class="hi">· ठंड में कोई बाहर?</span></h3>
+        <p>Seen a person sleeping outside on a cold night? Drop a pin so volunteers and night-shelter teams can reach them.</p>
+        <div class="banner red" style="margin:.4rem 0 .6rem">🚨 Not moving, not waking up or not breathing well? <a href="tel:112"><b>Call 112</b></a> first.</div>
+        <div id="repForm">
+          <label for="repPeople">How many people?</label>
+          <select id="repPeople"><option>1</option><option>2</option><option>3</option><option>4</option><option value="6">5 or more</option></select>
+          <label for="repLandmark">Landmark (optional)</label><input id="repLandmark" maxlength="120" placeholder="e.g. bus stop near the railway station gate">
+          <label for="repNote">What did you see? (optional)</label><input id="repNote" maxlength="280" placeholder="e.g. old man, no blanket, shivering">
+          <div class="row" style="margin-top:.8rem">
+            <button class="btn warm" id="repHere">📍 Report at my location</button>
+            <button class="btn ghost" id="repCentre">🎯 Report at map centre</button>
+          </div>
+          <p class="note">No names or photos. Pins disappear after 2 days.</p>
+        </div>
+        <div id="repMsg"></div>
+        <h3 style="margin-top:1rem;font-size:1.05rem">People reported near here</h3>
+        <div id="repList" class="note">Loading reports…</div>
+      </div>
+
+      <div class="card">
+        <h3>Show on the map</h3>
+        <div class="layers">
+          <span class="chip on" id="tRep">🧍 People in the cold</span><span class="chip on" data-k="shelter">🏠 Shelters</span><span class="chip" data-k="hospital">🏥 Hospitals</span>
+          <span class="chip" data-k="pharmacy">💊 Pharmacies</span><span class="chip" data-k="police">👮 Police</span>
+          <span class="chip on" id="tFog">🌫️ Fog</span><span class="chip on" id="tSmog">😷 Smog</span>
+        </div>
+        <p class="note" id="layerNote">Places update when you move the map.</p>
+      </div>
+
+      <div class="card">
+        <h3>🚗 Is my road safe from fog?</h3>
+        <label for="from">From</label><input id="from" placeholder="e.g. Delhi">
+        <label for="to">To</label><input id="to" placeholder="e.g. Agra">
+        <label for="depart">Leaving at (optional)</label><input id="depart" type="datetime-local">
+        <div class="row" style="margin-top:.9rem"><button class="btn" id="plan">Check fog on my route</button></div>
+        <div id="tripOut"></div>
+      </div>
+
+      <div class="card">
+        <h3>🌫️ Fog &amp; 😷 smog forecast</h3>
+        <label for="slider">Time: <span id="timeLbl">now</span></label>
+        <input type="range" id="slider" min="0" max="47" value="0">
+        <div class="legend" style="margin-top:.4rem">How far you can see (fog + smog):
+          <span style="background:#3d3d8f"></span>&lt;50 m <span style="background:#6b6bc2"></span>&lt;200 m
+          <span style="background:#a3a3e0"></span>&lt;500 m <span style="background:#d0d0f2"></span>&lt;1 km</div>
+        <div class="legend">Air quality:
+          <span style="background:#4caf50"></span>Good <span style="background:#a3c853"></span>OK
+          <span style="background:#fff833"></span>Moderate <span style="background:#f29c33"></span>Poor
+          <span style="background:#e93f33"></span>Very poor <span style="background:#af2d24"></span>Severe</div>
+        <div class="row" style="margin-top:.6rem"><button class="btn ghost" id="reload">Refresh forecast for this area</button></div>
+        <p class="note">Forecast models (Open-Meteo), not live sensors. Tap the map for details.</p>
+      </div>
+    </div>
+    <div id="map" role="region" aria-label="Map"></div>
+  </div>
+</main>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script>
+document.getElementById("nav").innerHTML = navHtml("map.html");
+const $ = id => document.getElementById(id);
+const styleUrl = `https://maps.geo.${CONFIG.region}.amazonaws.com/v2/styles/Standard/descriptor?key=${CONFIG.mapKey}&color-scheme=${document.documentElement.dataset.theme === "light" ? "Light" : "Dark"}&political-view=IND`;
+let map, mapOk = true;
+try {
+  map = new maplibregl.Map({ container: "map", style: styleUrl, center: [77.209, 28.614], zoom: 10 });
+  map.addControl(new maplibregl.NavigationControl(), "top-right");
+} catch (e) {
+  // Old phone / no graphics: keep the shelter list and route check working without the map picture.
+  mapOk = false; const ctr = { lat: 28.614, lng: 77.209 }, noop = () => null;
+  map = { getCenter: () => ({ ...ctr }), on: noop, flyTo: noop, fitBounds: noop, getSource: noop, getLayer: noop,
+    addSource: noop, addLayer: noop, setLayoutProperty: noop, removeLayer: noop, removeSource: noop,
+    jumpTo: o => { ctr.lng = o.center[0]; ctr.lat = o.center[1]; loadPlaces(); } };
+  document.getElementById("map").innerHTML = '<div class="banner blue" style="margin:1rem">This device can\'t draw the map, but the shelter list and fog check still work.</div>';
+}
+
+let grid = null, gridCenter = null, startIdx = 0, showFog = true, showSmog = true, routeMarkers = [];
+const ICON = { shelter: "🏠", hospital: "🏥", pharmacy: "💊", police: "👮" };
+const NAME = { shelter: "Night shelter", hospital: "Hospital", pharmacy: "Pharmacy", police: "Police station" };
+const active = { shelter: true, hospital: false, pharmacy: false, police: false };
+const placeMarkers = { shelter: [], hospital: [], pharmacy: [], police: [] };
+let lastPlacesAt = null;
+
+// ---------- places (shelters first) ----------
+function popupHtml(kind, p) {
+  return `<b>${ICON[kind]} ${esc(p.name)}</b><br>${esc(p.address || "")}<br>${p.distance_km} km from map centre
+    ${p.phone ? `<br>☎ <a href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : ""}
+    <br><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}"><b>Get directions →</b></a>`;
+}
+function km(a, b) { const R = 6371, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lng - a.lng) * r;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+
+async function loadKind(kind) {
+  placeMarkers[kind].forEach(m => m.remove()); placeMarkers[kind] = [];
+  if (!active[kind]) { if (kind === "shelter") $("shelterList").innerHTML = "Shelters are hidden. Turn on 🏠 Shelters below."; return; }
+  const c = map.getCenter();
+  if (kind === "shelter") $("shelterList").innerHTML = "Finding shelters near here…";
+  let res = [];
+  try { res = (await api(`/nearby?lat=${c.lat.toFixed(4)}&lon=${c.lng.toFixed(4)}&kind=${kind}`)).results || []; }
+  catch (e) { if (kind === "shelter") $("shelterList").innerHTML = "⚠️ " + esc(e.message); return; }
+  if (mapOk) res.forEach(p => {
+    const el = document.createElement("div"); el.className = `mk ${kind}-mk`; el.innerHTML = `<span>${ICON[kind]}</span>`;
+    el.title = p.name;
+    const m = new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([p.lon, p.lat])
+      .setPopup(new maplibregl.Popup({ offset: 30 }).setHTML(popupHtml(kind, p))).addTo(map);
+    placeMarkers[kind].push(m);
+  });
+  if (kind === "shelter") renderShelters(res);
+}
+function renderShelters(list) {
+  if (!list.length) { $("shelterList").innerHTML = `<div class="banner blue">No night shelters found within 15 km of the map centre.
+    Try a nearby city, or go to the nearest police station or hospital for help.</div>`; return; }
+  $("shelterList").innerHTML = list.map((p, i) => `<div class="shelter" data-i="${i}" tabindex="0">
+    <span class="pin">🏠</span><b>${esc(p.name)}</b>
+    <span class="addr">${esc(p.address || "")}</span>
+    <span><b style="display:inline">${p.distance_km} km</b> away${p.phone ? ` · ☎ <a href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : ""}</span>
+    <span></span><div class="acts"><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}">🧭 Directions</a>
+    <a href="#" data-show="${i}">📍 Show on map</a></div></div>`).join("");
+  $("shelterList").querySelectorAll(".shelter").forEach(card => card.onclick = e => {
+    if (e.target.closest("a[target]")) return; e.preventDefault();
+    const m = placeMarkers.shelter[Number(card.dataset.i)]; if (!m) return;
+    map.flyTo({ center: m.getLngLat(), zoom: 14 }); if (!m.getPopup().isOpen()) m.togglePopup();
+    if (window.innerWidth < 900) window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+function loadPlaces() {
+  lastPlacesAt = map.getCenter();
+  const c = lastPlacesAt; $("delhiNote").classList.toggle("hidden", !(c.lat > 28.4 && c.lat < 28.9 && c.lng > 76.8 && c.lng < 77.4));
+  Object.keys(active).forEach(loadKind);
+}
+document.querySelectorAll(".layers .chip[data-k]").forEach(ch => ch.onclick = () => {
+  const k = ch.dataset.k; active[k] = !active[k]; ch.classList.toggle("on", active[k]); loadKind(k);
+});
+
+const CITIES = [["Delhi", 28.6139, 77.209], ["Lucknow", 26.8467, 80.9462], ["Jaipur", 26.9124, 75.7873], ["Chandigarh", 30.7333, 76.7794],
+  ["Patna", 25.5941, 85.1376], ["Kolkata", 22.5726, 88.3639], ["Amritsar", 31.634, 74.8723]];
+$("cities").innerHTML = CITIES.map(([n]) => `<span class="chip" data-c="${n}">${n}</span>`).join("");
+$("cities").onclick = e => { const c = CITIES.find(x => x[0] === e.target.dataset.c); if (c) map.jumpTo({ center: [c[2], c[1]], zoom: 11 }); };
+$("nearMe").onclick = async () => {
+  $("nearMe").textContent = "📍 Finding you…";
+  const loc = await getLocation(); $("nearMe").textContent = "📍 Near me";
+  if (loc) map.jumpTo({ center: [loc.lon, loc.lat], zoom: 12 }); else alert("Could not get your location. Please pick a city instead.");
+};
+
+// ---------- fog & smog grid ----------
+function fogColor(v) { if (v == null) return null; if (v < 50) return "#3d3d8f"; if (v < 200) return "#6b6bc2"; if (v < 500) return "#a3a3e0"; if (v < 1000) return "#d0d0f2"; return null; }
+function aqiColor(a) { if (a == null) return null; if (a <= 50) return "#4caf50"; if (a <= 100) return "#a3c853"; if (a <= 200) return "#fff833"; if (a <= 300) return "#f29c33"; if (a <= 400) return "#e93f33"; return "#af2d24"; }
+function cellsGeoJSON(idx, kind) {
+  const h = grid.cell_deg / 2;
+  return { type: "FeatureCollection", features: grid.cells.map(c => {
+    const color = kind === "fog" ? fogColor(c.vis[idx]) : aqiColor(c.aqi[idx]);
+    if (!color) return null;
+    return { type: "Feature", properties: { color },
+      geometry: { type: "Polygon", coordinates: [[[c.lon - h, c.lat - h], [c.lon + h, c.lat - h], [c.lon + h, c.lat + h], [c.lon - h, c.lat + h], [c.lon - h, c.lat - h]]] } };
+  }).filter(Boolean) };
+}
+function drawGrid() {
+  if (!grid) return;
+  const idx = startIdx + Number($("slider").value), t = grid.times[idx];
+  $("timeLbl").innerHTML = "<b>" + (t ? new Date(t).toLocaleString("en-IN", { weekday: "short", hour: "numeric", day: "numeric", month: "short" }) : "-") + "</b>";
+  for (const kind of ["smog", "fog"]) {
+    const data = cellsGeoJSON(idx, kind), id = "g-" + kind;
+    if (map.getSource(id)) map.getSource(id).setData(data);
+    else { map.addSource(id, { type: "geojson", data });
+      map.addLayer({ id, type: "fill", source: id, paint: { "fill-color": ["get", "color"], "fill-opacity": kind === "fog" ? 0.45 : 0.18 } }); }
+    map.setLayoutProperty(id, "visibility", (kind === "fog" ? showFog : showSmog) ? "visible" : "none");
+  }
+  updateHere();
+}
+function aqiCat(a) { if (a == null) return "unknown"; if (a <= 50) return "Good"; if (a <= 100) return "Satisfactory"; if (a <= 200) return "Moderate";
+  if (a <= 300) return "Poor"; if (a <= 400) return "Very poor"; return "Severe"; }
+function cellAt(lat, lon) {
+  if (!grid) return null; let best = null, bd = 1e9;
+  for (const c of grid.cells) { const d = (c.lat - lat) ** 2 + (c.lon - lon) ** 2; if (d < bd) { bd = d; best = c; } }
+  return bd <= grid.cell_deg ** 2 ? best : null;
+}
+const keyEl = document.createElement("div"); keyEl.className = "mapkey";
+if (mapOk) document.getElementById("map").appendChild(keyEl);
+function updateHere() {
+  if (!mapOk) return;
+  const c = map.getCenter(), cell = cellAt(c.lat, c.lng), idx = startIdx + Number($("slider").value);
+  let here = "";
+  if (cell) {
+    const a = cell.aqi[idx], v = cell.vis[idx];
+    here = `<div><b>Here, ${esc($("timeLbl").textContent)}:</b></div>
+      <div>😷 Air: <b style="color:${a > 200 ? "#c62828" : "inherit"}">${aqiCat(a)}</b>${a != null ? ` (AQI ~${a})` : ""}</div>
+      <div>🌫️ Can see: <b>${v == null ? "?" : v >= 1000 ? (v / 1000).toFixed(1) + " km (no fog)" : Math.round(v) + " m"}</b></div>`;
+  }
+  keyEl.innerHTML = here + `<div class="k"><span style="background:#e93f33;opacity:.5"></span>Red / pink wash = <b>polluted air (smog)</b></div>
+    <div class="k"><span style="background:#6b6bc2"></span>Purple = <b>low visibility</b> (fog or smog haze)</div>
+    <div class="k"><span style="background:#c62828;height:4px"></span>Red road = thick fog on your route</div>`;
+}
+async function loadGrid() {
+  const c = map.getCenter(); gridCenter = c; $("reload").textContent = "Loading…";
+  try {
+    grid = await api(`/grid?lat=${c.lat.toFixed(2)}&lon=${c.lng.toFixed(2)}`);
+    const nowKey = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 13) + ":00";
+    startIdx = Math.max(0, grid.times.indexOf(nowKey));
+    $("slider").max = Math.min(47, grid.times.length - 1 - startIdx);
+    drawGrid();
+  } catch (e) { /* forecast is optional; places still work */ }
+  $("reload").textContent = "Refresh forecast for this area";
+}
+$("slider").oninput = drawGrid; $("reload").onclick = loadGrid;
+$("tFog").onclick = () => { showFog = !showFog; $("tFog").classList.toggle("on", showFog); drawGrid(); };
+$("tSmog").onclick = () => { showSmog = !showSmog; $("tSmog").classList.toggle("on", showSmog); drawGrid(); };
+map.on("click", e => {
+  if (!grid || e.originalEvent.target.closest(".mk")) return;
+  const idx = startIdx + Number($("slider").value); let best = null, bd = 1e9;
+  for (const c of grid.cells) { const d = (c.lat - e.lngLat.lat) ** 2 + (c.lon - e.lngLat.lng) ** 2; if (d < bd) { bd = d; best = c; } }
+  if (!best || bd > grid.cell_deg ** 2) return;
+  const v = best.vis[idx], a = best.aqi[idx], t = best.temp[idx];
+  new maplibregl.Popup().setLngLat(e.lngLat).setHTML(`<b>Forecast here</b><br>🌡️ ${t ?? "?"}°C<br>👁️ Visibility: ${v == null ? "?" : Math.round(v) + " m"}<br>😷 Air quality (AQI): ${a ?? "?"}`).addTo(map);
+});
+
+// ---------- fog-safe route ----------
+function clearRoute() {
+  for (const id of (map._routeLayers || [])) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
+  map._routeLayers = []; routeMarkers.forEach(m => m.remove()); routeMarkers = [];
+}
+$("plan").onclick = async () => {
+  const body = { origin: $("from").value.trim(), destination: $("to").value.trim() };
+  if (!body.origin || !body.destination) return alert("Please enter where you are going from and to.");
+  if ($("depart").value) body.depart_iso = $("depart").value + ":00+05:30";
+  $("tripOut").innerHTML = "<p class='note'>Checking roads and the fog forecast…</p>";
+  try {
+    const trip = await api("/route", { method: "POST", body });
+    if (trip.error) throw new Error(trip.error);
+    clearRoute(); const bounds = new maplibregl.LngLatBounds();
+    trip.routes.forEach((r, i) => {
+      const base = "r" + i;
+      map.addSource(base, { type: "geojson", data: { type: "Feature", geometry: { type: "LineString", coordinates: r.coords } } });
+      map.addLayer({ id: base, type: "line", source: base, paint: { "line-color": i === 0 ? "#0b4f8a" : "#8a97a8", "line-width": i === 0 ? 7 : 4, "line-opacity": 0.85 } });
+      map._routeLayers.push(base);
+      const feats = [];
+      for (let k = 0; k < r.segments.length - 1; k++) {
+        const s = r.segments[k], n = r.segments[k + 1]; const col = s.vis_m != null && s.vis_m < 1000 ? (s.vis_m < 200 ? "#c62828" : "#f59f00") : null;
+        if (col) feats.push({ type: "Feature", properties: { col }, geometry: { type: "LineString", coordinates: [[s.lon, s.lat], [n.lon, n.lat]] } });
+      }
+      const fid = base + "-fog";
+      map.addSource(fid, { type: "geojson", data: { type: "FeatureCollection", features: feats } });
+      map.addLayer({ id: fid, type: "line", source: fid, paint: { "line-color": ["get", "col"], "line-width": i === 0 ? 8 : 5 } });
+      map._routeLayers.push(fid); r.coords.forEach(c => bounds.extend(c));
+    });
+    if (mapOk) (trip.safe_stops_before_fog || []).forEach(s => {
+      const m = new maplibregl.Marker({ color: "#1e7a46" }).setLngLat([s.lon, s.lat])
+        .setPopup(new maplibregl.Popup().setHTML(`<b>Safe place to stop</b><br>${esc(s.name)}<br>${esc(s.address || "")}`)).addTo(map);
+      routeMarkers.push(m);
+    });
+    const best = trip.routes[0];
+    const fogNow = best.dense_fog_km_if_leaving_as_planned;
+    // Smog along the road: make sure the forecast grid covers the route, then read air quality along it.
+    const mid = best.coords[Math.floor(best.coords.length / 2)];
+    if (!grid || !cellAt(mid[1], mid[0])) { map.jumpTo({ center: mid }); await loadGrid(); }
+    const idx = startIdx + Number($("slider").value), step = Math.max(1, Math.floor(best.coords.length / 40));
+    let worst = null;
+    for (let k = 0; k < best.coords.length; k += step) {
+      const cell = cellAt(best.coords[k][1], best.coords[k][0]); const a = cell ? cell.aqi[idx] : null;
+      if (a != null && (worst == null || a > worst)) worst = a;
+    }
+    if (best.worst_aqi != null) worst = best.worst_aqi;  // server value: along the road, at the time you pass
+    map.fitBounds(bounds, { padding: 50 });
+    const smogHtml = worst == null ? "" : worst > 200
+      ? `<div class="banner red">😷 <b>Smog on this road: air is ${aqiCat(worst)}</b> (AQI up to ~${worst}). Keep windows closed and the AC on
+         recirculation. Children, elders and heart or lung patients should avoid the trip if they can. Wear an N95 mask if you step out.</div>`
+      : worst > 100 ? `<div class="banner blue">😷 <b>Air on this road is Moderate</b> (AQI up to ~${worst}). Keep windows up; people with asthma should carry their inhaler.</div>`
+      : `<div class="banner green">😷 <b>Air on this road is ${aqiCat(worst)}</b> (AQI up to ~${worst}).</div>`;
+    $("tripOut").innerHTML = smogHtml + (fogNow > 0
+      ? `<div class="banner red">⚠️ <b>${fogNow} km where you can't see 200 m</b> on the best road if you leave as planned
+         (thick fog${best.smog_blind_km ? `; ${best.smog_blind_km} km of it is smog haze` : ""}).
+         Safer: leave <b>${esc(best.best_departure)}</b> (${best.dense_fog_km_at_best_departure} km of low visibility${best.worst_aqi_at_best_departure != null ? `, air AQI ~${best.worst_aqi_at_best_departure}` : ""}).</div>`
+      : `<div class="banner green">🌫️ <b>You should be able to see the road</b>: no thick fog or blinding smog expected on the best road (${esc(best.via)}).</div>`) +
+      tripHtml(trip) +
+      (trip.safe_stops_before_fog?.length ? `<p class="note">🟢 Green pins: safe places to stop before the fog.</p>` : "") +
+      `<p class="note">On the map: 🔴 red = can't see 200 m (fog or smog), 🟠 orange = hazy (under 1 km), at the time you'd reach it. ${esc(trip.driving_tips)}</p>`;
+  } catch (e) { $("tripOut").innerHTML = `<div class="banner red">⚠️ ${esc(e.message)}</div>`; }
+};
+
+// ---------- people reported out in the cold ----------
+let reports = [], repMarkers = [], showRep = true;
+function ago(ts) { const m = Math.round((Date.now() / 1000 - ts) / 60);
+  return m < 1 ? "just now" : m < 60 ? m + " min ago" : Math.round(m / 60) + " h ago"; }
+function repPopup(r) {
+  const who = r.people > 1 ? (r.people >= 6 ? "5 or more people" : r.people + " people") : "1 person";
+  return `<b>${r.status === "helped" ? "✅ Helped" : "🧍 Needs help"}: ${who}</b><br>${esc(r.landmark || "")}${r.landmark ? "<br>" : ""}
+    ${r.note ? `<i>${esc(r.note)}</i><br>` : ""}Reported ${ago(r.created)}${r.temp_c != null ? ` · ${Math.round(r.temp_c)}°C then` : ""}
+    ${r.status === "helped" ? `<br>Helped ${ago(r.helped_at)}${r.helped_note ? ": " + esc(r.helped_note) : ""}` : ""}
+    <br><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lon}"><b>Get directions →</b></a>`;
+}
+function drawReports() {
+  repMarkers.forEach(m => m.remove()); repMarkers = [];
+  if (mapOk && showRep) reports.forEach(r => {
+    const el = document.createElement("div"); el.className = "mk rep-mk" + (r.status === "helped" ? " done" : "");
+    el.innerHTML = `<span>${r.status === "helped" ? "✅" : "🧍"}</span>`;
+    repMarkers.push(new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([r.lon, r.lat])
+      .setPopup(new maplibregl.Popup({ offset: 30 }).setHTML(repPopup(r))).addTo(map));
+  });
+  const c = map.getCenter();
+  const near = reports.map(r => ({ ...r, d: km(c, { lat: r.lat, lng: r.lon }) })).filter(r => r.d <= 50).sort((a, b) =>
+    (a.status !== "open") - (b.status !== "open") || a.d - b.d).slice(0, 12);
+  if (!near.length) { $("repList").innerHTML = "No one has been reported within 50 km of the map centre. 🙏"; return; }
+  $("repList").innerHTML = near.map(r => `<div class="rep ${r.status}" data-id="${r.id}">
+    <div class="rep-h"><b>${r.status === "helped" ? "✅ Helped" : "🧍 Needs help"}</b> · ${r.people >= 6 ? "5+" : r.people} ${r.people > 1 ? "people" : "person"}
+      · ${r.d.toFixed(1)} km · ${ago(r.created)}</div>
+    ${r.landmark ? `<div>${esc(r.landmark)}</div>` : ""}${r.note ? `<div class="note" style="margin:.1rem 0">${esc(r.note)}</div>` : ""}
+    ${r.status === "helped" && r.helped_note ? `<div class="note" style="margin:.1rem 0">✅ ${esc(r.helped_note)}</div>` : ""}
+    <div class="acts"><a href="#" data-show="${r.id}">📍 Show</a>
+      <a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${r.lat},${r.lon}">🧭 Directions</a>
+      ${r.status === "open" ? `<button class="btn ghost sm" data-help="${r.id}">✅ Mark helped</button>` : ""}</div></div>`).join("");
+}
+async function loadReports() {
+  try { reports = (await api("/reports")).reports || []; drawReports(); }
+  catch (e) { $("repList").innerHTML = "⚠️ " + esc(e.message); }
+}
+async function sendReport(lat, lon) {
+  $("repMsg").innerHTML = "<p class='note'>Sending…</p>";
+  try {
+    const r = await api("/reports", { method: "POST", body: { lat, lon, people: Number($("repPeople").value),
+      landmark: $("repLandmark").value.trim(), note: $("repNote").value.trim() } });
+    if (r.error) throw new Error(r.error);
+    $("repLandmark").value = ""; $("repNote").value = "";
+    const delhi = lat > 28.4 && lat < 28.9 && lon > 76.8 && lon < 77.4;
+    $("repMsg").innerHTML = `<div class="banner green">🙏 <b>Thank you. The pin is on the map</b> for volunteers and shelter teams.
+      ${delhi ? `In Delhi, also call the DUSIB rescue helpline <a href="tel:14461"><b>14461</b></a>, so a team can take them to a shelter.` : "If you can, also tell the nearest night shelter or police station."}
+      A blanket or a hot drink can save a life tonight.</div>`;
+    map.jumpTo({ center: [lon, lat], zoom: Math.max(13, map.getZoom ? map.getZoom() : 13) });
+    await loadReports();
+  } catch (e) { $("repMsg").innerHTML = `<div class="banner red">⚠️ ${esc(e.message)}</div>`; }
+}
+$("repHere").onclick = async () => {
+  $("repHere").textContent = "📍 Finding you…"; const l = await getLocation(); $("repHere").textContent = "📍 Report at my location";
+  if (!l) { $("repMsg").innerHTML = `<div class="banner blue">${esc(getLocation.lastError === 1 ? permHelp("Location") : "Couldn't get your location.")}
+    You can also move the map so its centre is on the spot, then tap 🎯 Report at map centre.</div>`; return; }
+  sendReport(l.lat, l.lon);
+};
+$("repCentre").onclick = () => { const c = map.getCenter(); sendReport(c.lat, c.lng); };
+$("repList").onclick = async e => {
+  const s = e.target.closest("[data-show]"), h = e.target.closest("[data-help]");
+  if (s) { e.preventDefault(); const r = reports.find(x => x.id === s.dataset.show); if (!r) return;
+    map.flyTo({ center: [r.lon, r.lat], zoom: 15 });
+    const m = repMarkers[reports.indexOf(r)]; if (m && !m.getPopup().isOpen()) m.togglePopup();
+    if (window.innerWidth < 900) window.scrollTo({ top: 0, behavior: "smooth" }); }
+  if (h) {
+    const note = prompt("Thank you! What happened? (optional) e.g. 'Taken to a night shelter', 'Gave a blanket'");
+    if (note === null) return;
+    h.disabled = true; h.textContent = "Saving…";
+    try { await api("/reports/helped", { method: "POST", body: { id: h.dataset.help, note } }); await loadReports(); }
+    catch (err) { h.disabled = false; h.textContent = "✅ Mark helped"; alert(err.message); }
+  }
+};
+$("tRep").onclick = () => { showRep = !showRep; $("tRep").classList.toggle("on", showRep); drawReports(); };
+loadReports(); setInterval(loadReports, 60000);
+if (location.hash === "#report") setTimeout(() => $("report").scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+
+// ---------- start ----------
+let moveTimer = null;
+map.on("moveend", () => {
+  clearTimeout(moveTimer);
+  moveTimer = setTimeout(() => {
+    const c = map.getCenter();
+    if (!lastPlacesAt || km(c, lastPlacesAt) > 3) loadPlaces();
+    if (reports.length) drawReports();
+    if (!gridCenter || km(c, gridCenter) > 40) loadGrid(); else updateHere();
+  }, 700);
+});
+map.on("load", async () => {
+  const q = new URLSearchParams(location.search);
+  if (q.get("from")) { $("from").value = q.get("from"); $("to").value = q.get("to") || ""; $("plan").click(); return; }
+  loadGrid();
+});
+// Shelters don't wait for the map graphics: the list appears even on slow phones.
+loadPlaces();
+getLocation().then(loc => { if (loc) map.jumpTo({ center: [loc.lon, loc.lat], zoom: 12 }); });
+</script>
+</body>
+</html>

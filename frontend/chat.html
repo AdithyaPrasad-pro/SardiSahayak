@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Chat - Sardi Sahayak</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="top" id="nav"></header>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <div><h1 style="margin:0">💬 Ask Sardi Sahayak</h1>
+      <p class="sub" style="margin:0">Type, or tap 🎙️ to speak, in any language. <span class="hi">· किसी भी भाषा में पूछें</span></p></div>
+    <button class="btn ghost" id="locBtn">📍 Share my location</button>
+  </div>
+  <p class="note" id="locNote" style="margin:.6rem 0">Sharing your location lets me find the nearest shelter or hospital straight away.</p>
+  <details class="guide" id="guide" open>
+    <summary>💡 What can I ask? <span class="note">Tap any example to send it</span></summary>
+    <div class="guidegrid" id="suggest"></div>
+  </details>
+  <div class="chatbox">
+    <div class="log" id="log"></div>
+    <div class="composer">
+      <button class="btn ghost" id="mic" title="Tap to speak" aria-label="Tap to speak">🎙️</button>
+      <input id="text" placeholder="Type here… e.g. I feel very cold" autocomplete="off" aria-label="Your message">
+      <button class="btn" id="send">Send ➤</button>
+    </div>
+  </div>
+</main>
+<footer class="foot" id="foot"></footer>
+<script src="js/config.js"></script>
+<script src="js/common.js"></script>
+<script>
+document.getElementById("nav").innerHTML = navHtml("chat.html"); document.getElementById("foot").innerHTML = footHtml();
+const $ = id => document.getElementById(id);
+const sid = sessionId("chat"); let loc = null, busy = false, rec = null;
+
+// Example questions grouped by service, so people can see everything the helpline does and tap to ask.
+const SERVICES = [
+  ["🏠", "Night shelters", "रैन बसेरा", ["Nearest night shelter near me", "रात रुकने की जगह चाहिए"]],
+  ["🥶", "Feeling cold", "ठंड", ["I feel very cold", "बहुत ठंड लग रही है"]],
+  ["🌫️", "Fog, smog and travel", "कोहरा और सफर", ["Is it safe to drive from Delhi to Agra tonight?", "Fog and air quality in Lucknow", "दिल्ली से आगरा जाना है"]],
+  ["🤒", "Fever and illness", "बुखार और बीमारी", ["I have fever, nearest hospital", "Nearest pharmacy", "मुझे बुखार है"]],
+  ["🔥", "Safe heating", "अंगीठी और गीज़र", ["Is an angithi safe in a closed room?", "Gas geyser safety"]],
+  ["🚨", "Emergency", "इमरजेंसी", ["I have chest pain", "Call an ambulance"]],
+];
+$("suggest").innerHTML = SERVICES.map(([i, t, h, ex]) => `<div class="svc"><div class="svc-h"><span>${i}</span><b>${t}</b><span class="hi">${h}</span></div>
+  <div class="svc-ex">${ex.map(x => `<button class="chip" data-q="${esc(x)}">${esc(x)}</button>`).join("")}</div></div>`).join("");
+$("suggest").onclick = e => { const c = e.target.closest(".chip"); if (c) { $("text").value = c.dataset.q; send(); } };
+
+function add(cls, html, meta) {
+  const d = document.createElement("div"); d.className = "msg " + cls;
+  d.innerHTML = (meta ? `<div class="meta">${esc(meta)}</div>` : "") + html;
+  $("log").appendChild(d); $("log").scrollTop = 1e9; return d;
+}
+add("ai", "नमस्ते! I'm Sardi Sahayak, your winter helper. Tell me what's wrong, or ask about the cold, fog, smog, illness, heating safety, or the nearest shelter, hospital or pharmacy.<br><b>Emergency? Call 112.</b>", "Sardi Sahayak");
+
+async function shareLoc() {
+  $("locNote").textContent = "Getting your location…";
+  loc = await getLocation();
+  $("locNote").textContent = loc ? `📍 Location shared (${loc.lat.toFixed(3)}, ${loc.lon.toFixed(3)}). Only used to answer you.` :
+    (getLocation.lastError === 1 ? permHelp("Location") + " Or just type your city or area." : "Couldn't get your location - just type your city or area.");
+  if (loc) $("locBtn").textContent = "📍 Location shared";
+  return loc;
+}
+$("locBtn").onclick = shareLoc;
+
+// Asking for a nearby place without a location? Offer a one-tap location share right inside the reply.
+const NEARBY_RE = /shelter|basera|night stay|sleep|pharmac|chemist|medical store|medicine|hospital|clinic|doctor|ambulance|near me|nearest|nearby|आश्रय|रैन|बसेरा|दवा|दवाई|मेडिकल|अस्पताल|डॉक्टर|पास में|नज़दीक|नजदीक/i;
+let lastAsk = "";
+function locAskHtml() {
+  return `<div class="locask"><button class="btn warm" onclick="shareAndRetry(this)">📍 Share my current location</button>
+    <span class="note">or type your city or area · या अपने शहर/इलाके का नाम लिखें</span></div>`;
+}
+async function shareAndRetry(b) {
+  b.disabled = true; b.textContent = "Getting your location…";
+  const l = await shareLoc();
+  if (!l) { b.textContent = "Location not available - please type your area"; b.insertAdjacentHTML("afterend", `<span class="note">${esc($("locNote").textContent)}</span>`); return; }
+  b.closest(".locask").remove();
+  add("me", "📍 Shared my location");
+  ask(lastAsk, true);
+}
+
+function render(data) {
+  let html = esc(data.reply).replace(/\n/g, "<br>");
+  if (data.alert && data.alert.started) html = `<div class="banner red">🚨 ${esc(data.alert.message)}</div>` + html;
+  html += placesHtml(data.places) + tripHtml(data.trip) + aiHtml(data.ai);
+  if (data.trip) html += `<a href="map.html?from=${encodeURIComponent(data.trip.from)}&to=${encodeURIComponent(data.trip.to)}">🗺️ See this route on the fog map</a>`;
+  const asked = data.heard || data.transcript || lastAsk;
+  if (!loc && !(data.places && data.places.length) && !data.trip && NEARBY_RE.test(asked || "")) { lastAsk = asked; html += locAskHtml(); }
+  add("ai", html, "Sardi Sahayak");
+}
+
+async function send() {
+  const text = $("text").value.trim(); if (!text || busy) return;
+  $("text").value = ""; add("me", esc(text));
+  ask(text);
+}
+async function ask(text) {
+  if (busy) return; busy = true; lastAsk = text;
+  $("guide").open = false;  // give the conversation room; the guide is one tap away
+  const wait = add("ai", "…", "thinking");
+  try {
+    const data = await api("/chat", { method: "POST", body: { message: text, session_id: sid, lat: loc?.lat, lon: loc?.lon } });
+    wait.remove(); render(data);
+  } catch (e) { wait.innerHTML = "⚠️ " + esc(e.message); }
+  busy = false;
+}
+$("send").onclick = send;
+$("text").addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+
+// Tap the mic to speak, tap again to send (uses the same voice pipeline as the call)
+let micStarting = false;
+async function micToggle(e) { if (e) e.preventDefault(); if (busy || micStarting) return;
+  if (rec) return micUp();
+  micStarting = true;
+  try { rec = new Recorder(); await rec.start(); $("mic").textContent = "🔴 Send";
+    clearTimeout(window._micT); window._micT = setTimeout(() => { if (rec) micUp(); }, 20000); }
+  catch (err) { rec = null; alert(err && err.name === "NotAllowedError" ? permHelp("Microphone") : "Microphone not available on this device. Please type instead."); }
+  micStarting = false; }
+async function micUp(e) { if (e) e.preventDefault(); clearTimeout(window._micT); if (!rec) return; const r = rec; rec = null; $("mic").textContent = "🎙️";
+  busy = true; const wait = add("ai", "…", "listening");
+  try {
+    const { b64 } = await r.stop();
+    const data = await api("/voice", { method: "POST", body: { audio_b64: b64, session_id: sid, lat: loc?.lat, lon: loc?.lon } });
+    wait.remove();
+    if (data.transcript) add("me", esc(data.transcript), "You · " + (LANG_LABEL[data.lang] || data.lang));
+    render(data); speakReply(data);
+  } catch (err) { wait.innerHTML = "⚠️ " + esc(err.message); }
+  busy = false; }
+const mic = $("mic");
+mic.addEventListener("click", micToggle);
+</script>
+</body>
+</html>
