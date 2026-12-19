@@ -1,0 +1,14 @@
+{
+  "_readme": "Official night shelters (rain baseras). Add real entries from your city's official list, e.g. Delhi's DUSIB directory at delhishelterboard.in. Each entry needs name, address, lat, lon. Entries without lat/lon are ignored. Live search via Amazon Location is used as a backup. Do NOT add made-up shelters.",
+  "shelters": [
+    {
+      "name": "EXAMPLE - replace me: Rain Basera, <area>",
+      "address": "<address from the official list>",
+      "lat": null,
+      "lon": null,
+      "for": "men / women / families",
+      "phone": null,
+      "source": "DUSIB official directory"
+    }
+  ]
+}
